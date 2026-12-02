@@ -1,5 +1,6 @@
-// Approximate Ukrainian pronunciation with Latin American seseo and yeísmo.
-let words: [(spanish: String, ukrainian: String, pronunciation: String, lesson: Int)] = [
+typealias Word = (spanish: String, ukrainian: String, pronunciation: String, lesson: Int)
+
+let words: [Word] = [
     ("una habitación", "кімната", "уна абітасьйо́н", 1),
     ("una pared", "стіна", "уна паре́д", 1),
     ("una puerta", "двері", "уна пуе́рта", 1),
