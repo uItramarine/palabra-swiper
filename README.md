@@ -15,3 +15,7 @@ In review, each missed card shows its translation and a Ukrainian pronunciation 
 ## Vocabulary
 
 Edit `Words.swift` to add cards. Each entry contains the Spanish expression, Ukrainian translation, pronunciation guide, and lesson number. The guide approximates Latin American Spanish and marks the stressed vowel.
+
+## Lint
+
+Run `xcrun swift-format lint --strict *.swift` from the project directory.

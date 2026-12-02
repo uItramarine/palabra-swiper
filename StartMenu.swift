@@ -15,7 +15,7 @@ struct StartMenu: View {
                     let width = geometry.size.width / CGFloat(sizes.count)
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.palabraPurple.opacity(0.08))
-                        Capsule().fill(Color.palabraPurple)
+                        Capsule().fill(Color.palabraAccent)
                             .padding(4)
                             .frame(width: width)
                             .offset(x: CGFloat(choice) * width)
@@ -29,10 +29,12 @@ struct StartMenu: View {
                         }
                     }
                     .contentShape(Capsule())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            choice = min(sizes.count - 1, max(0, Int(value.location.x / width)))
-                        })
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                choice = min(sizes.count - 1, max(0, Int(value.location.x / width)))
+                            }
+                    )
                     .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.85), value: choice)
                 }
                 .frame(height: 54)
@@ -59,9 +61,9 @@ struct StartMenu: View {
                 .font(.headline)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .tint(Color.palabraPurple)
+                .tint(Color.palabraAccent)
         }
         .padding(24)
-        .background(.white, in: RoundedRectangle(cornerRadius: 26))
+        .background(Color.palabraSurface, in: RoundedRectangle(cornerRadius: 26))
     }
 }

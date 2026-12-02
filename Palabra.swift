@@ -3,16 +3,57 @@ import UIKit
 
 @main
 struct PalabraApp: App {
+    @AppStorage("appearance") private var appearance = Appearance.system
+
     var body: some Scene {
-        WindowGroup { PracticeView().preferredColorScheme(.light) }
+        WindowGroup {
+            PracticeView(appearance: $appearance)
+                .preferredColorScheme(appearance.colorScheme)
+        }
+    }
+}
+
+private enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    var title: String {
+        switch self {
+        case .system: return "Як у системі"
+        case .light: return "Світла"
+        case .dark: return "Темна"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
     }
 }
 
 extension Color {
-    static let palabraPurple = Color(red: 0.39, green: 0.23, blue: 0.74)
+    static let palabraAccent = Color(red: 0.39, green: 0.23, blue: 0.74)
+    static let palabraPurple = Color(
+        uiColor: UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor(red: 0.79, green: 0.68, blue: 1, alpha: 1)
+            }
+            return UIColor(red: 0.39, green: 0.23, blue: 0.74, alpha: 1)
+        })
+    static let palabraSurface = Color(
+        uiColor: UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor(red: 0.17, green: 0.14, blue: 0.22, alpha: 1)
+            }
+            return .white
+        })
 }
 
 private struct PracticeView: View {
+    @Binding var appearance: Appearance
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var round = PracticeRound()
@@ -21,10 +62,17 @@ private struct PracticeView: View {
     @GestureState private var drag: CGFloat = 0
     @State private var exitOffset: CGFloat = 0
     @State private var moving = false
+    @State private var showingSettings = false
 
     private let sizes = [10, 20, 40].filter { $0 <= words.count } + [words.count]
     private let purple = Color.palabraPurple
     private var offset: CGFloat { moving ? exitOffset : drag }
+    private var backgroundColors: [Color] {
+        if colorScheme == .dark {
+            return [Color(red: 0.14, green: 0.10, blue: 0.20), Color(red: 0.08, green: 0.07, blue: 0.11)]
+        }
+        return [Color(red: 0.93, green: 0.89, blue: 0.99), Color(red: 0.98, green: 0.97, blue: 0.99)]
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -49,20 +97,53 @@ private struct PracticeView: View {
                 .frame(maxWidth: 510)
                 .frame(maxWidth: .infinity)
             }
-            .background(LinearGradient(
-                colors: [Color(red: 0.93, green: 0.89, blue: 0.99), Color(red: 0.98, green: 0.97, blue: 0.99)],
-                startPoint: .top, endPoint: .bottom
-            ).ignoresSafeArea())
+            .background(
+                LinearGradient(
+                    colors: backgroundColors,
+                    startPoint: .top, endPoint: .bottom
+                ).ignoresSafeArea())
+        }
+        .sheet(isPresented: $showingSettings) {
+            NavigationStack {
+                Form {
+                    Picker("Тема", selection: $appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+                .navigationTitle("Налаштування")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Готово") { showingSettings = false }
+                    }
+                }
+            }
+            .tint(purple)
+            .preferredColorScheme(appearance.colorScheme)
         }
     }
 
     private var header: some View {
         HStack {
             Text("P").italic().font(.title2.bold()).foregroundStyle(.white)
-                .frame(width: 34, height: 34).background(purple, in: RoundedRectangle(cornerRadius: 10))
+                .frame(width: 34, height: 34).background(Color.palabraAccent, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             Text("Palabra").font(.title2.bold())
             Spacer()
+            if round.phase == .menu {
+                Button {
+                    showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title3)
+                        .frame(width: 44, height: 44)
+                }
+                .tint(purple)
+                .accessibilityLabel("Налаштування")
+            }
         }
     }
 
@@ -116,25 +197,27 @@ private struct PracticeView: View {
                 Spacer(minLength: 10)
             }
             .padding(22).frame(maxWidth: .infinity)
-            .background(.white, in: RoundedRectangle(cornerRadius: 26))
+            .background(Color.palabraSurface, in: RoundedRectangle(cornerRadius: 26))
             .shadow(color: purple.opacity(0.1), radius: 12, y: 6)
             .rotationEffect(.degrees(reduceMotion ? 0 : Double(offset / 23)))
             .offset(x: reduceMotion ? 0 : offset)
             .opacity(moving && exitOffset != 0 ? 0 : 1)
             .accessibilityElement(children: .combine)
-            .gesture(DragGesture(minimumDistance: 12)
-                .updating($drag) { value, state, transaction in
-                    guard round.phase != .done, !moving else { return }
-                    transaction.animation = nil
-                    state = value.translation.width
-                }
-                .onEnded { value in
-                    let x = value.translation.width
-                    if abs(x) > abs(value.translation.height),
-                       abs(x) > 54 || (abs(x) > 22 && abs(value.predictedEndTranslation.width) > 120) {
-                        advance(x > 0 ? .right : .left, width: width, from: x)
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .updating($drag) { value, state, transaction in
+                        guard round.phase != .done, !moving else { return }
+                        transaction.animation = nil
+                        state = value.translation.width
                     }
-                })
+                    .onEnded { value in
+                        let x = value.translation.width
+                        if abs(x) > abs(value.translation.height),
+                            abs(x) > 54 || (abs(x) > 22 && abs(value.predictedEndTranslation.width) > 120)
+                        {
+                            advance(x > 0 ? .right : .left, width: width, from: x)
+                        }
+                    })
         }
         .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.78), value: drag)
     }
