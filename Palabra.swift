@@ -3,13 +3,17 @@ import UIKit
 
 @main
 struct PalabraApp: App {
+    var body: some Scene {
+        WindowGroup { ThemeRoot() }
+    }
+}
+
+private struct ThemeRoot: View {
     @AppStorage("appearance") private var appearance = Appearance.system
 
-    var body: some Scene {
-        WindowGroup {
-            PracticeView(appearance: $appearance)
-                .preferredColorScheme(appearance.colorScheme)
-        }
+    var body: some View {
+        PracticeView(appearance: $appearance)
+            .preferredColorScheme(appearance.colorScheme)
     }
 }
 
@@ -58,6 +62,9 @@ private struct PracticeView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var round = PracticeRound()
     @State private var choice = 0
+    @State private var plural = false
+    private enum Hint { case plural, stress }
+    @GestureState private var hint: Hint?
     @State private var spanishFirst = true
     @GestureState private var drag: CGFloat = 0
     @State private var exitOffset: CGFloat = 0
@@ -75,35 +82,7 @@ private struct PracticeView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 20) {
-                    header
-                    Divider()
-                    if round.phase == .menu {
-                        StartMenu(choice: $choice, spanishFirst: $spanishFirst, sizes: sizes, startRound: startRound)
-                    } else {
-                        if round.phase == .done {
-                            Text("Раунд завершено").font(.largeTitle.bold()).multilineTextAlignment(.center)
-                        } else {
-                            progress
-                        }
-                        card(width: geo.size.width)
-                            .frame(height: max(215, min(geo.size.height * 0.38, 345)))
-                        controls(width: geo.size.width)
-                    }
-                }
-                .padding(22)
-                .frame(maxWidth: 510)
-                .frame(maxWidth: .infinity)
-            }
-            .background(
-                LinearGradient(
-                    colors: backgroundColors,
-                    startPoint: .top, endPoint: .bottom
-                ).ignoresSafeArea())
-        }
-        .sheet(isPresented: $showingSettings) {
+        if showingSettings {
             NavigationStack {
                 Form {
                     Picker("Тема", selection: $appearance) {
@@ -122,8 +101,58 @@ private struct PracticeView: View {
                 }
             }
             .tint(purple)
-            .preferredColorScheme(appearance.colorScheme)
+        } else {
+            practice
         }
+    }
+
+    private var practice: some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 20) {
+                    header
+                    Divider()
+                    if round.phase == .menu {
+                        StartMenu(choice: $choice, spanishFirst: $spanishFirst, sizes: sizes, startRound: startRound)
+                    } else {
+                        if round.phase == .done {
+                            Text("Раунд завершено").font(.largeTitle.bold()).multilineTextAlignment(.center)
+                        } else {
+                            progress
+                        }
+                        card(width: geo.size.width)
+                            .frame(height: max(215, min(geo.size.height * 0.38, 345)))
+                        if round.phase == .review, round.current?.plural != nil {
+                            Toggle("Множина", isOn: $plural)
+                                .font(.subheadline)
+                                .fixedSize()
+                                .tint(purple)
+                        }
+                        if let hint, let text = explanation(for: hint) { hintBubble(text) }
+                        if round.phase != .review { controls(width: geo.size.width) }
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: 510)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if round.phase == .review {
+                    controls(width: geo.size.width)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 510)
+                        .frame(maxWidth: .infinity)
+                        .background(.regularMaterial)
+                }
+            }
+            .background(
+                LinearGradient(
+                    colors: backgroundColors,
+                    startPoint: .top, endPoint: .bottom
+                ).ignoresSafeArea())
+        }
+
     }
 
     private var header: some View {
@@ -158,20 +187,65 @@ private struct PracticeView: View {
         }
     }
 
-    private func prompt(_ word: Word) -> String {
+    private var currentForm: WordForm? {
+        guard let word = round.current else { return nil }
+        if plural, round.phase == .review, let form = word.plural { return form }
+        return word.singular
+    }
+
+    private func prompt(_ word: WordForm) -> String {
         spanishFirst ? word.spanish : word.ukrainian
     }
 
-    private func translation(_ word: Word) -> String {
+    private func translation(_ word: WordForm) -> String {
         spanishFirst ? word.ukrainian : word.spanish
     }
 
     private var announcement: String {
-        guard let word = round.current else { return "Раунд завершено" }
+        guard let word = currentForm else { return "Раунд завершено" }
         if round.phase == .review {
             return "\(prompt(word)), \(translation(word)), вимова: \(word.pronunciation)"
         }
         return prompt(word)
+    }
+
+    @ViewBuilder
+    private var pluralHelp: some View {
+        if plural, round.phase == .review {
+            hintButton(.plural, label: "Як утворюється ця множина?")
+        }
+    }
+
+    private func explanation(for hint: Hint) -> String? {
+        guard round.phase == .review, let word = round.current, let form = currentForm else { return nil }
+        switch hint {
+        case .plural: return plural ? pluralExplanation(for: word) : nil
+        case .stress: return stressExplanation(for: form) + "\n" + form.pronunciation
+        }
+    }
+
+    private func hintButton(_ kind: Hint, label: String) -> some View {
+        Image(systemName: hint == kind ? "questionmark.circle.fill" : "questionmark.circle")
+            .font(.body)
+            .foregroundStyle(purple)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($hint) { _, active, _ in active = kind }
+            )
+            .accessibilityLabel(label)
+            .accessibilityValue(explanation(for: kind) ?? "")
+    }
+
+    private func hintBubble(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 350)
+            .background(Color.palabraPurple.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+            .allowsHitTesting(false)
     }
 
     private func card(width: CGFloat) -> some View {
@@ -184,14 +258,23 @@ private struct PracticeView: View {
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .background(purple.opacity(0.09), in: Capsule())
                 Spacer(minLength: 10)
-                Text(round.current.map(prompt) ?? "\(round.knownCount) / \(round.total)")
-                    .font(.system(size: 48, weight: .semibold, design: .serif))
-                    .lineLimit(2).minimumScaleFactor(0.55).multilineTextAlignment(.center)
-                if round.phase == .review, let word = round.current {
-                    Text(translation(word)).font(.title3).multilineTextAlignment(.center)
-                    Text(word.pronunciation)
-                        .font(.body).foregroundStyle(purple)
-                        .accessibilityLabel("Вимова: \(word.pronunciation)")
+                HStack(spacing: 0) {
+                    Text(currentForm.map(prompt) ?? "\(round.knownCount) / \(round.total)")
+                        .font(.system(size: 48, weight: .semibold, design: .serif))
+                        .lineLimit(2).minimumScaleFactor(0.55).multilineTextAlignment(.center)
+                    if spanishFirst { pluralHelp }
+                }
+                if round.phase == .review, let word = currentForm {
+                    HStack(spacing: 0) {
+                        Text(translation(word)).font(.title3).multilineTextAlignment(.center)
+                        if !spanishFirst { pluralHelp }
+                    }
+                    HStack(spacing: 0) {
+                        Text(word.pronunciation)
+                            .font(.body).foregroundStyle(purple)
+                            .accessibilityLabel("Вимова: \(word.pronunciation)")
+                        hintButton(.stress, label: "Чому тут такий наголос?")
+                    }
                 }
                 if round.phase == .done { Text("Незнайомих слів — \(round.missedCount)") }
                 Spacer(minLength: 10)
@@ -202,8 +285,8 @@ private struct PracticeView: View {
             .rotationEffect(.degrees(reduceMotion ? 0 : Double(offset / 23)))
             .offset(x: reduceMotion ? 0 : offset)
             .opacity(moving && exitOffset != 0 ? 0 : 1)
-            .accessibilityElement(children: .combine)
-            .gesture(
+            .accessibilityElement(children: round.phase == .review ? .contain : .combine)
+            .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .updating($drag) { value, state, transaction in
                         guard round.phase != .done, !moving else { return }
@@ -225,6 +308,18 @@ private struct PracticeView: View {
     @ViewBuilder
     private func controls(width: CGFloat) -> some View {
         if round.phase == .done {
+            if round.missedCount > 0 {
+                Button {
+                    round.repeatMissed()
+                } label: {
+                    Text("Повторити")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.palabraAccent)
+                .accessibilityHint("Ще раз перевірити незнайомі слова")
+            }
             action("Новий раунд", color: purple, perform: startRound)
             action("На головну", color: .secondary) { round = PracticeRound() }
         } else {
@@ -264,6 +359,7 @@ private struct PracticeView: View {
                 exitOffset = sign * width * 1.15
             }
             try? await Task.sleep(nanoseconds: reduceMotion ? 90_000_000 : 190_000_000)
+            plural = false
             round.swipe(direction)
             exitOffset = reduceMotion ? 0 : -sign * 28
             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {

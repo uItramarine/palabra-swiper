@@ -22,8 +22,17 @@ struct PracticeRound {
     }
 
     mutating func start(size: Int) {
+        begin(with: Array(words.shuffled().prefix(size)))
+    }
+
+    mutating func repeatMissed() {
+        guard phase == .done, !missed.isEmpty else { return }
+        begin(with: missed.shuffled())
+    }
+
+    private mutating func begin(with cards: [Word]) {
         self = PracticeRound()
-        deck = Array(words.shuffled().prefix(size))
+        deck = cards
         if !deck.isEmpty { phase = .round }
     }
 
